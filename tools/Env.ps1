@@ -1,0 +1,11 @@
+$root = Split-Path $PSScriptRoot
+$local = Join-Path $root '.local'
+$env:DOTNET_ROOT = "$local\dotnet"
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+$env:DOTNET_CLI_HOME = "$local\cli"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+$env:NUGET_PACKAGES = "$local\packages"
+$env:NUGET_HTTP_CACHE_PATH = "$local\http"
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+$godot = "$local\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"

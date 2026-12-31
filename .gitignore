@@ -1,0 +1,14 @@
+/.local/
+.godot/
+[Bb]in/
+[Oo]bj/
+TestResults/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.tmp
+*.log
+*.pck
+/export/

@@ -1,2 +1,31 @@
-# NeoRouge
+# Neo · 源生者（NeoRouge）
+
 This is a building-up game.
+
+Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。当前是 M0，运行后显示空白场景。
+
+## 本机运行
+
+在根目录新开 PowerShell，执行以下命令。首行仅影响当前会话，完成后关闭该终端即可。首次还原需访问 NuGet。
+
+```powershell
+. ./tools/Env.ps1
+dotnet test tests/Neo.Core.Tests
+dotnet build Neo.sln
+& $godot --headless --path src/Neo.Game --import
+& $godot --headless --path src/Neo.Game --quit-after 3
+& $godot --path src/Neo.Game
+```
+
+看到 `Neo.Game ready | Neo.Core` 表示 C# 主场景已加载核心。打开编辑器用 `& $godot --editor --path src/Neo.Game`。单独测试只需 SDK。像素视口与窗口覆盖尺寸在 [project.godot](src/Neo.Game/project.godot) 的 display 节调整，暂用 640×360，窗口 1280×720，最近邻、等比整数缩放，余量留边。
+
+## 在新机器恢复环境
+
+本机已就绪。工具不进入 Git。使用 Windows x64 官方 ZIP，核对官方 SHA-512 后解压。
+
+- [Microsoft .NET 10 SDK 10.0.405](https://dotnet.microsoft.com/download/dotnet/10.0) 解到 `.local/dotnet/`，其中应直接包含 dotnet.exe。global.json 允许同功能带稳定补丁。
+- [Godot 4.7.2 stable .NET](https://godotengine.org/download/archive/4.7.2-stable/) 解到 `.local/godot/`，保留 Godot_v4.7.2-stable_mono_win64 子目录。在可执行文件旁创建空文件 `_sc_` 隔离编辑器数据。
+
+## 导航
+
+[协作规范](AGENTS.md) · [设计](docs/GAME_DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [路线](docs/ROADMAP.md) · [进度](docs/PROGRESS.md) · [决策](docs/DECISIONS.md)

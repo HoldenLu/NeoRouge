@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.docx binary
+/docs/源生者_Godot开发约定_v0.2.md -text
