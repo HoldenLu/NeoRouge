@@ -67,8 +67,34 @@ public partial class Main : Node2D
         }
     }
 
+#if DEBUG
+    private CompositionReview? review;
+#endif
+
     public override void _Input(InputEvent input)
     {
+#if DEBUG
+        if (input is InputEventKey { Pressed: true, Echo: false } toggle &&
+            (toggle.Keycode == Key.F2 || (review != null && toggle.Keycode == Key.Escape)))
+        {
+            if (review == null)
+            {
+                pressed = "";
+                dragging = false;
+                review = new CompositionReview();
+                AddChild(review);
+            }
+            else
+            {
+                RemoveChild(review);
+                review.QueueFree();
+                review = null;
+            }
+            return;
+        }
+        if (review != null)
+            return;
+#endif
         if (input is InputEventKey { Pressed: true, Echo: false } key)
         {
             switch (key.Keycode)

@@ -109,6 +109,13 @@ public partial class Main
             await Click("leave");
             Check(state.Tick == 0 && forecast?.Room?.Complete == true, "离开预览");
             await Shot("preview");
+            await Press(Key.F2);
+            Mouse(GetGlobalTransformWithCanvas() * new Vector2(1170, 242));
+            await Press(Key.Space);
+            Check(review?.Message.Contains("受伤 2 → 士兵停机") == true, "控制器独立预览");
+            await Shot("composition");
+            await Press(Key.Escape);
+            Check(review == null && plan.Count == 3 && game.Snapshot().Tick == 0, "样机隔离");
             await Finish("bypass");
             await Drag("c/2", "p/alcove", "drag");
             await Click("p/bypass");

@@ -41,3 +41,5 @@ dotnet build Neo.sln
 ## 导航
 
 [协作规范](AGENTS.md) · [设计](docs/GAME_DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [路线](docs/ROADMAP.md) · [进度](docs/PROGRESS.md) · [决策](docs/DECISIONS.md)
+
+桌面版按 F2 打开[第一人称构图样机](docs/FIRST_PERSON.md)，悬停看开局示例，按住 Alt 显示热区，Esc 返回原局。
