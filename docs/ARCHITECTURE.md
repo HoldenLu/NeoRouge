@@ -1,8 +1,14 @@
 # 模块和模拟边界
 
-## M0 实物
+## 当前实现
 
-单进程，Neo.Game → Neo.Core ← Neo.Core.Tests。三者目标 net10.0。Core 使用普通类库 SDK，目前无玩法类型。Game 独占 Godot SDK，空场景加载 Core 并记录运行时。测试仅加载 Core，检查编译出的程序集引用。未使用的包引用可能不出现在程序集元数据中，审查时同时检查 csproj。
+单进程，Neo.Game → Neo.Core ← Neo.Core.Tests。三者目标 net10.0。Core 使用普通类库 SDK。Game 独占 Godot SDK，空场景加载 Core 并记录运行时。测试仅依赖 Core 和测试库，覆盖热量规则及程序集引用。未使用的包引用可能不出现在程序集元数据中，审查时同时检查 csproj。
+
+## M1.1 热量结算
+
+HeatSimulation 按实例 ID 持有不可变的 ThermalEntity 快照，按标签判定反应。HeatTransfer.Absorb 和 Release 请求 2 点，通用转移允许更大请求。Execute 校验后计算两端新快照，按转出、转入、来源反应、接收方反应记录实际变化，再写回。单次作用无递归。冰路随热量可逆，熟化、焦化和器官失活按不可逆处理。初始热量也会确定这些状态。
+
+HeatResult 保留命令和实际转移量。ActorId 标识发起者，变化记录的 SourceId 是供热实例，TargetId 是变化实例。布尔值用 0 和 1，烹饪阶段按生、熟、焦记为 0、1、2。当前 tick 由调用方提供，未接入调度。无效命令只返回失败原因。
 
 ## 后续模拟契约（尚未实现）
 
