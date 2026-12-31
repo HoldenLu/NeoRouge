@@ -78,10 +78,18 @@ internal sealed class RoomMap
     public bool Adjacent(string a, string b) => edges.TryGetValue(a, out var neighbors) && neighbors.Contains(b);
     public bool Near(string a, string b) => a == b || Adjacent(a, b);
 
+    // 投掷按边数限制射程，可以越过尚未冻结的水域，落点仍须可站立。
+    public bool InRange(string start, string destination, int range)
+    {
+        if (Near(start, destination))
+            return true;
+        return range > 1 && Routes(start, null).TryGetValue(destination, out var path) && path.Distance <= range;
+    }
+
     public bool Passable(string position, HeatSimulation heat) =>
         edges.ContainsKey(position) && (Crossing(position) is not { } water || heat.Find(water.WaterId)?.IsIceBridge == true);
 
-    public Dictionary<string, (int Distance, string Next)> Routes(string start, HeatSimulation heat)
+    public Dictionary<string, (int Distance, string Next)> Routes(string start, HeatSimulation? heat)
     {
         var routes = new Dictionary<string, (int Distance, string Next)>(StringComparer.Ordinal) { [start] = (0, start) };
         var queue = new Queue<string>();
@@ -90,7 +98,7 @@ internal sealed class RoomMap
         {
             foreach (string next in edges[here])
             {
-                if (routes.ContainsKey(next) || !Passable(next, heat))
+                if (routes.ContainsKey(next) || (heat != null && !Passable(next, heat)))
                     continue;
                 var route = routes[here];
                 routes[next] = (route.Distance + 1, here == start ? next : route.Next);

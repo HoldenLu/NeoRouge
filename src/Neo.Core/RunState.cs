@@ -72,7 +72,9 @@ internal sealed partial class RunState
         }
     }
 
-    public RunSnapshot Snapshot() => new(Tick, ActionPoints, HitPoints, heat.Snapshot(),
+    public IReadOnlyList<ThermalEntity> VisibleEntities() => heat.Snapshot();
+
+    public RunSnapshot Snapshot() => new(Tick, ActionPoints, HitPoints, VisibleEntities(),
         Deck.Hand.ToArray(), Deck.DrawCount, Deck.DiscardCount, pending, timeline.UnorderedItems
             .Where(entry => entry.Element.IsPublic)
             .OrderBy(entry => entry.Priority)
@@ -89,18 +91,26 @@ internal sealed partial class RunState
             return recovery;
         }
 
+        string? cardId = step switch
+        {
+            PlayerAction.Transfer transferAction => transferAction.CardId,
+            PlayerAction.Throw toss => toss.CardId,
+            _ => null
+        };
+        if (cardId != null)
+        {
+            pending = Deck.Find(cardId);
+            if (pending == null)
+                return StopReason.CardUnavailable;
+        }
         if (!CanPerform(step))
             return StopReason.InvalidTarget;
         HeatTransfer? transfer = null;
         if (step is PlayerAction.Transfer action)
         {
-            if (action.CardId is not null)
-            {
-                pending = Deck.Find(action.CardId);
-                if (pending is null)
-                    return StopReason.CardUnavailable;
-            }
-            else if (action.FromId != heartId && action.ToId != heartId)
+            if (pending?.Effect == CardEffect.Throw ||
+                (pending?.Effect == CardEffect.Absorb && action.ToId != heartId) ||
+                (pending == null && action.FromId != heartId && action.ToId != heartId))
                 return StopReason.InvalidTarget;
 
             int amount = organ is { Implanted: true } && action.ToId == heartId ? 1 : HeatTransfer.StandardAmount;
@@ -113,6 +123,9 @@ internal sealed partial class RunState
         string target = step switch
         {
             PlayerAction.Move move => move.Destination,
+            PlayerAction.Throw toss => toss.TargetId,
+            PlayerAction.Implant => organ!.SourceId,
+            PlayerAction.Leave => map!.Exit,
             PlayerAction.Eat eat => eat.TargetId,
             PlayerAction.Harvest harvest => harvest.TargetId,
             PlayerAction.Detach detach => detach.ControllerId,

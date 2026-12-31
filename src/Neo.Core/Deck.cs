@@ -18,6 +18,7 @@ internal sealed class Deck
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(card.InstanceId);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(card.DurationTicks);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(card.Range);
             if (!ids.Add(card.InstanceId))
                 throw new ArgumentException("牌实例 ID 重复", nameof(cards));
         }

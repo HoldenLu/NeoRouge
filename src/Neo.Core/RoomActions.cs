@@ -63,10 +63,11 @@ internal sealed partial class RunState
 
         // 缺失的热量目标交由统一校验返回具体失败原因，避免退化成单纯的距离错误。
         bool InReach(string id, bool allowMissing = false) =>
-            heat.Find(id) is { } entity ? map.Near(Position, entity.PositionId) : allowMissing;
+            heat.Find(id) is { } entity ? map.InRange(Position, entity.PositionId, pending?.Range ?? 1) : allowMissing;
         return step switch
         {
             PlayerAction.Move move => map.Adjacent(Position, move.Destination) && map.Passable(move.Destination, heat),
+            PlayerAction.Throw toss => CanThrow(toss),
             PlayerAction.Transfer action => InReach(action.FromId, allowMissing: true) && InReach(action.ToId, allowMissing: true),
             PlayerAction.Eat eat => CanEat(Position, eat.TargetId),
             PlayerAction.Harvest cut => organ == null && InReach(cut.TargetId) && heat.Get(cut.TargetId).HasActiveOrgan,
@@ -78,12 +79,30 @@ internal sealed partial class RunState
         };
     }
 
+    private bool CanThrow(PlayerAction.Throw toss)
+    {
+        if (pending is not { Effect: CardEffect.Throw } || heat.Find(toss.TargetId) is not { } body ||
+            !body.Tags.HasFlag(ThermalTags.Corpse) || body.PositionId != Position)
+            return false;
+
+        string landing = toss.Destination;
+        // 冰面是地形，不占用投掷位置。行动完成时重新检查移动中的生物与冰路。
+        return !string.IsNullOrWhiteSpace(landing) && landing != Position && landing != predator?.Position && landing != soldier?.Position &&
+            map!.Passable(landing, heat) && map.InRange(Position, landing, pending.Range) &&
+            !heat.Snapshot().Any(e => e.PositionId == landing && !e.IsIceBridge);
+    }
+
     private void ApplyRoomAction(PlayerAction step, List<RunEvent> events)
     {
         switch (step)
         {
             case PlayerAction.Move move:
                 MoveActor(Player, move.Destination, events);
+                break;
+            case PlayerAction.Throw toss:
+                heat.Move(toss.TargetId, toss.Destination);
+                events.Add(new(Tick, EventKind.Thrown, Player, toss.TargetId, 0, 1, toss.CardId,
+                    FromPosition: Position, ToPosition: toss.Destination));
                 break;
             case PlayerAction.Eat eat:
                 Eat(Player, eat.TargetId, events);

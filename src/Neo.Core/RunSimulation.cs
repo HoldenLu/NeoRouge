@@ -75,6 +75,7 @@ public sealed class RunSimulation
         return Result(StopReason.Completed);
 
         PlanResult Result(StopReason stop) => new(stop, completed, current.Tick, current.ActionPoints,
-            current.HitPoints, current.Deck.Hand.Count, events.AsReadOnly(), failure, uncertain, current.RoomView());
+            current.HitPoints, current.Deck.Hand.Count, events.AsReadOnly(), failure, uncertain, current.RoomView(),
+            current.VisibleEntities());
     }
 }

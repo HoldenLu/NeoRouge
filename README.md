@@ -2,7 +2,15 @@
 
 This is a building-up game.
 
-Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。M1.3 已实现单房生态与身体模拟。Godot 会创建洞穴并停在首次下令前，当前窗口仍为空白，交互画面安排在 M1.4。
+Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。M1.4 已可试玩单房洞穴灰盒。
+
+## 试玩
+
+双击桌面「Neo」。先点绕路、出口、离开，按空格执行，即可走完最短路线。按 F1 查看帮助。建议使用 1280×720 或更大窗口。
+
+- 点实体查看状态，点地点排入移动。常驻操作在地图下方。右侧显示行动预览，最多排三步，退格撤回，右键取消选择。
+- 热桥拖到钻机，再点控制器。急冷拖到水沟。诱饵拖到空石台。也可按 1–5 选牌后点目标。
+- 过门即完成本房。结算后可重开，尚不保存进度。
 
 ## 本机运行
 
@@ -18,6 +26,8 @@ dotnet build Neo.sln
 & $godot --headless --path src/Neo.Game --quit-after 3
 & $godot --path src/Neo.Game
 ```
+
+调试构建可运行 `& $godot --path src/Neo.Game --resolution 1280x720 -- --check-cave`。窗口自动回放操作，成功时输出 `CAVE_CHECK_PASS`，截图保存在 `.local/cave-check/`。
 
 看到 `Neo.Game ready | Neo.Core` 表示 C# 主场景已加载核心。打开编辑器用 `& $godot --editor --path src/Neo.Game`。单独测试只需 SDK。像素视口与窗口覆盖尺寸在 [project.godot](src/Neo.Game/project.godot) 的 display 节调整，暂用 640×360，窗口 1280×720，最近邻、等比整数缩放，余量留边。
 

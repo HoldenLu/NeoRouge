@@ -7,7 +7,8 @@ public enum ThermalTags
     Freezable = 1,
     Cookable = 2,
     HeatSensitiveOrgan = 4,
-    HeatGenerator = 8
+    HeatGenerator = 8,
+    Corpse = 16
 }
 
 public enum CookingStage { Raw, Cooked, Charred }
