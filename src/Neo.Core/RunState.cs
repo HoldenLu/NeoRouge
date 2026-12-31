@@ -1,0 +1,195 @@
+namespace Neo.Core;
+
+internal sealed class RunState
+{
+    private const int MaxPoints = 3;
+    private const int StandardDuration = 10;
+    private const string Player = "player";
+
+    private readonly HeatSimulation heat;
+    private readonly string heartId;
+    private readonly PriorityQueue<ScheduledEffect, (long Tick, long Order)> timeline = new();
+    private long nextOrder;
+    // 只暂停本次提交，玩家重排时不继承上一轮的暂停标记。
+    private bool newThreat;
+    private ActionCard? pending;
+
+    public long Tick { get; private set; }
+    public int ActionPoints { get; private set; } = MaxPoints;
+    public int HitPoints { get; private set; }
+    public Deck Deck { get; }
+
+    public RunState(HeatSimulation heat, Deck deck, IEnumerable<ScheduledEffect> scheduled,
+        int hitPoints, string heartId)
+    {
+        this.heat = heat;
+        this.heartId = heartId;
+        Deck = deck;
+        HitPoints = hitPoints;
+        foreach (var item in scheduled)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(item.Tick);
+            if (item.Effect is WorldEffect.DamagePlayer damage)
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(damage.Amount);
+            timeline.Enqueue(item, (item.Tick, nextOrder++));
+        }
+    }
+
+    public RunState(RunState original, bool preview, out bool hidden)
+    {
+        Tick = original.Tick;
+        ActionPoints = original.ActionPoints;
+        HitPoints = original.HitPoints;
+        nextOrder = original.nextOrder;
+        pending = original.pending;
+        heartId = original.heartId;
+        heat = original.heat.Copy();
+        Deck = new Deck(original.Deck);
+
+        // 预览只结算已公开的意图，隐藏行动的间接结果也不能暴露。
+        hidden = false;
+        foreach (var (item, priority) in original.timeline.UnorderedItems)
+        {
+            if (preview && !item.IsPublic)
+                hidden = true;
+            else
+                timeline.Enqueue(item, priority);
+        }
+    }
+
+    public RunSnapshot Snapshot() => new(Tick, ActionPoints, HitPoints, heat.Snapshot(),
+        Deck.Hand.ToArray(), Deck.DrawCount, Deck.DiscardCount, pending, timeline.UnorderedItems
+            .Where(entry => entry.Element.IsPublic)
+            .OrderBy(entry => entry.Priority)
+            .Select(entry => entry.Element).ToArray());
+
+    public StopReason Resolve(PlayerAction step, List<RunEvent> events, out HeatFailure failure, out bool finished)
+    {
+        failure = HeatFailure.None;
+        finished = false;
+        if (step is PlayerAction.EndTurn)
+        {
+            var recovery = Recover(events);
+            finished = HitPoints > 0;
+            return recovery;
+        }
+
+        HeatTransfer? transfer = null;
+        if (step is PlayerAction.Transfer action)
+        {
+            if (action.CardId is not null)
+            {
+                pending = Deck.Find(action.CardId);
+                if (pending is null)
+                    return StopReason.CardUnavailable;
+            }
+            else if (action.FromId != heartId && action.ToId != heartId)
+                return StopReason.InvalidTarget;
+
+            transfer = new HeatTransfer(Player, action.FromId, action.ToId, HeatTransfer.StandardAmount);
+            failure = heat.Validate(transfer);
+            if (failure != HeatFailure.None)
+                return StopReason.InvalidTarget;
+        }
+
+        var target = transfer?.ToId ?? Player;
+        events.Add(new(Tick, EventKind.Started, Player, target, ActionPoints, ActionPoints - 1, pending?.InstanceId));
+        ActionPoints--;
+        if (pending is not null)
+        {
+            Deck.Reserve(pending);
+            events.Add(new(Tick, EventKind.CardPending, Player, pending.InstanceId, Deck.Hand.Count + 1, Deck.Hand.Count));
+        }
+
+        Advance(pending?.DurationTicks ?? StandardDuration, events);
+        if (HitPoints == 0)
+            return StopReason.PlayerDied;
+
+        if (transfer is not null)
+            failure = ResolveHeat(transfer, events);
+        bool interrupted = failure != HeatFailure.None;
+        if (pending is not null)
+        {
+            if (interrupted)
+            {
+                Deck.Return(pending);
+                events.Add(new(Tick, EventKind.CardReturned, Player, pending.InstanceId, Deck.Hand.Count - 1, Deck.Hand.Count));
+            }
+            else
+            {
+                Deck.Discard(pending);
+                events.Add(new(Tick, EventKind.CardDiscarded, Player, pending.InstanceId, Deck.DiscardCount - 1, Deck.DiscardCount));
+            }
+        }
+
+        events.Add(new(Tick, interrupted ? EventKind.Interrupted : EventKind.Completed,
+            Player, target, ActionPoints, ActionPoints, pending?.InstanceId));
+        pending = null;
+        // 恢复期间可能死亡，不能用最终停队原因反推之前的动作是否完成。
+        finished = !interrupted;
+        var stop = ActionPoints == 0 ? Recover(events) : StopReason.Completed;
+        if (HitPoints == 0)
+            return StopReason.PlayerDied;
+        if (interrupted)
+            return StopReason.Interrupted;
+        return newThreat ? StopReason.NewThreat : stop;
+    }
+
+    private StopReason Recover(List<RunEvent> events)
+    {
+        int hand = Deck.Hand.Count;
+        Deck.DiscardHand();
+        if (hand > 0)
+            events.Add(new(Tick, EventKind.HandDiscarded, Player, Player, hand, 0));
+        Advance(StandardDuration, events);
+        if (HitPoints == 0)
+            return StopReason.PlayerDied;
+
+        events.Add(new(Tick, EventKind.Recovered, Player, Player, ActionPoints, MaxPoints));
+        ActionPoints = MaxPoints;
+        Deck.DrawHand();
+        if (Deck.Hand.Count > 0)
+            events.Add(new(Tick, EventKind.Drew, Player, Player, 0, Deck.Hand.Count));
+        return newThreat ? StopReason.NewThreat : StopReason.TurnEnded;
+    }
+
+    private void Advance(int duration, List<RunEvent> events)
+    {
+        // 玩家一次只提交一步。用该步的完成键作边界，同刻先入队者先完成。
+        var deadline = (Tick: checked(Tick + duration), Order: nextOrder++);
+        while (timeline.TryPeek(out var item, out var key) && key.CompareTo(deadline) < 0)
+        {
+            timeline.Dequeue();
+            Tick = key.Tick;
+            switch (item.Effect)
+            {
+                case WorldEffect.DamagePlayer damage:
+                    int before = HitPoints;
+                    HitPoints = Math.Max(0, before - damage.Amount);
+                    events.Add(new(Tick, EventKind.Damage, damage.SourceId, Player, before, HitPoints));
+                    if (HitPoints == 0)
+                        return;
+                    break;
+                case WorldEffect.RemoveTarget remove:
+                    if (heat.Remove(remove.TargetId))
+                        events.Add(new(Tick, EventKind.TargetRemoved, remove.SourceId, remove.TargetId, 1, 0));
+                    break;
+                case WorldEffect.Transfer transfer:
+                    ResolveHeat(transfer.Command, events);
+                    break;
+                case WorldEffect.NewThreat threat:
+                    newThreat = true;
+                    events.Add(new(Tick, EventKind.Threat, threat.SourceId, Player, 0, 1));
+                    break;
+            }
+        }
+        Tick = deadline.Tick;
+    }
+
+    private HeatFailure ResolveHeat(HeatTransfer command, List<RunEvent> events)
+    {
+        var result = heat.Execute(command, Tick);
+        events.Add(new(Tick, EventKind.HeatResolved, command.ActorId, command.ToId, 0, result.Transferred, Heat: result));
+        return result.Failure;
+    }
+}

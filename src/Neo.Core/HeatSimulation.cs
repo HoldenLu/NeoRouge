@@ -5,10 +5,13 @@ public sealed class HeatSimulation
     private const int CookingThreshold = 2;
     private const int CharringThreshold = 4;
     private const int OrganThreshold = 2;
-    private readonly Dictionary<string, ThermalEntity> entities = new(StringComparer.Ordinal);
+    public const int ReactionLimit = 64;
+    private Dictionary<string, ThermalEntity> entities = new(StringComparer.Ordinal);
+    private readonly HeatReaction[] reactions;
 
-    public HeatSimulation(IEnumerable<ThermalEntity> initial)
+    public HeatSimulation(IEnumerable<ThermalEntity> initial, IEnumerable<HeatReaction>? reactions = null)
     {
+        this.reactions = reactions?.ToArray() ?? [];
         foreach (var entity in initial)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(entity.InstanceId);
@@ -23,65 +26,118 @@ public sealed class HeatSimulation
 
     public ThermalEntity Get(string instanceId) => entities[instanceId];
 
+    internal ThermalEntity[] Snapshot() => entities.Values.OrderBy(e => e.InstanceId, StringComparer.Ordinal).ToArray();
+    internal bool Remove(string id) => entities.Remove(id);
+
+    internal HeatSimulation Copy()
+    {
+        // 实体与反应定义均为不可变值，只有实例索引需要单独持有。
+        var copy = (HeatSimulation)MemberwiseClone();
+        copy.entities = new(entities, StringComparer.Ordinal);
+        return copy;
+    }
+
+    internal HeatFailure Validate(HeatTransfer command)
+    {
+        if (string.IsNullOrWhiteSpace(command.ActorId))
+            return HeatFailure.InvalidActor;
+        if (command.Amount < 0)
+            return HeatFailure.NegativeAmount;
+        if (command.Amount == 0)
+            return HeatFailure.ZeroAmount;
+        if (command.FromId == command.ToId)
+            return HeatFailure.SameEntity;
+        if (string.IsNullOrWhiteSpace(command.FromId) || !entities.TryGetValue(command.FromId, out var source))
+            return HeatFailure.UnknownSource;
+        if (string.IsNullOrWhiteSpace(command.ToId) || !entities.TryGetValue(command.ToId, out var target))
+            return HeatFailure.UnknownTarget;
+        if (source.Heat == 0)
+            return HeatFailure.EmptySource;
+        if (target.Heat == target.Capacity)
+            return HeatFailure.FullTarget;
+        return HeatFailure.None;
+    }
+
     public HeatResult Execute(HeatTransfer command, long tick = 0)
     {
-        HeatResult Reject(HeatFailure failure) => new(command, 0, failure, []);
+        var failure = Validate(command);
+        if (failure != HeatFailure.None)
+            return new(command, 0, failure, []);
 
-        if (string.IsNullOrWhiteSpace(command.ActorId))
-            return Reject(HeatFailure.InvalidActor);
-        if (command.Amount < 0)
-            return Reject(HeatFailure.NegativeAmount);
-        if (command.Amount == 0)
-            return Reject(HeatFailure.ZeroAmount);
-        if (command.FromId == command.ToId)
-            return Reject(HeatFailure.SameEntity);
-        if (string.IsNullOrWhiteSpace(command.FromId) || !entities.TryGetValue(command.FromId, out var source))
-            return Reject(HeatFailure.UnknownSource);
-        if (string.IsNullOrWhiteSpace(command.ToId) || !entities.TryGetValue(command.ToId, out var target))
-            return Reject(HeatFailure.UnknownTarget);
-        if (source.Heat == 0)
-            return Reject(HeatFailure.EmptySource);
-        if (target.Heat == target.Capacity)
-            return Reject(HeatFailure.FullTarget);
+        var changes = new List<HeatChange>();
+        var working = reactions.Length == 0 ? this : Copy();
+        int transferred = working.Apply(command, tick, null, changes);
+        int count = 0;
 
+        // 变化记录兼作先进先出队列。按变化顺序、再按定义顺序派生，禁止递归。
+        for (int i = 0; i < changes.Count; i++)
+        {
+            var change = changes[i];
+            if (change.Rule is not (HeatRule.Withdraw or HeatRule.Deposit))
+                CountReaction();
+
+            foreach (var reaction in reactions)
+            {
+                if (reaction.Trigger != change.Rule || reaction.TargetId != change.TargetId)
+                    continue;
+                if (working.Validate(reaction.Effect) != HeatFailure.None)
+                    continue;
+
+                CountReaction();
+                working.Apply(reaction.Effect, tick, i, changes);
+            }
+        }
+        entities = working.entities;
+        return new(command, transferred, HeatFailure.None, changes.AsReadOnly());
+
+        void CountReaction()
+        {
+            if (++count > ReactionLimit)
+                throw new ReactionLimitException(tick, command, Snapshot(), reactions, changes);
+        }
+    }
+
+    private int Apply(HeatTransfer command, long tick, int? trigger, List<HeatChange> changes)
+    {
+        var source = entities[command.FromId];
+        var target = entities[command.ToId];
         int amount = Math.Min(command.Amount, Math.Min(source.Heat, target.Capacity - target.Heat));
         var from = ApplyHeat(source, source.Heat - amount);
         var to = ApplyHeat(target, target.Heat + amount);
-        var changes = new List<HeatChange>
-        {
-            new(tick, source.InstanceId, source.InstanceId, HeatRule.Withdraw,
-                source.Heat, from.Heat, "热量转出"),
-            new(tick, source.InstanceId, target.InstanceId, HeatRule.Deposit,
-                target.Heat, to.Heat, "热量转入")
-        };
+        void Record(string id, HeatRule rule, int oldValue, int newValue, string reason) =>
+            changes.Add(new(tick, source.InstanceId, id, rule, oldValue, newValue, reason)
+            {
+                ActorId = command.ActorId,
+                TriggerIndex = trigger
+            });
+
+        Record(source.InstanceId, HeatRule.Withdraw, source.Heat, from.Heat, "热量转出");
+        Record(target.InstanceId, HeatRule.Deposit, target.Heat, to.Heat, "热量转入");
 
         // 固定先记两端收支，再依次记录来源与接收方的反应。全部算完后才写回。
         RecordReactions(source, from);
         RecordReactions(target, to);
         entities[from.InstanceId] = from;
         entities[to.InstanceId] = to;
-        return new(command, amount, HeatFailure.None, changes.AsReadOnly());
+        return amount;
 
         void RecordReactions(ThermalEntity before, ThermalEntity after)
         {
-            void Record(HeatRule rule, int oldValue, int newValue, string reason) =>
-                changes.Add(new(tick, source.InstanceId, after.InstanceId, rule, oldValue, newValue, reason));
-
             if (before.IsIceBridge != after.IsIceBridge)
             {
                 if (after.IsIceBridge)
-                    Record(HeatRule.Freeze, 0, 1, "热量归零，形成冰路");
+                    Record(after.InstanceId, HeatRule.Freeze, 0, 1, "热量归零，形成冰路");
                 else
-                    Record(HeatRule.Thaw, 1, 0, "热量回升，冰路消失");
+                    Record(after.InstanceId, HeatRule.Thaw, 1, 0, "热量回升，冰路消失");
             }
             if (before.Cooking != after.Cooking)
             {
                 bool charred = after.Cooking == CookingStage.Charred;
-                Record(charred ? HeatRule.Char : HeatRule.Cook, (int)before.Cooking, (int)after.Cooking,
+                Record(after.InstanceId, charred ? HeatRule.Char : HeatRule.Cook, (int)before.Cooking, (int)after.Cooking,
                     charred ? "达到焦化阈值，不可食用" : "达到熟化阈值");
             }
             if (before.HasActiveOrgan && !after.HasActiveOrgan)
-                Record(HeatRule.DeactivateOrgan, 1, 0, "器官受热失活");
+                Record(after.InstanceId, HeatRule.DeactivateOrgan, 1, 0, "器官受热失活");
         }
     }
 
