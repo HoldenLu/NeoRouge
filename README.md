@@ -2,9 +2,11 @@
 
 This is a building-up game.
 
-Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。M1.2 已实现纯核心热量连锁、行动队列和预览，可用下方测试命令验证。Godot 仍显示空白场景。
+Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。M1.3 已实现单房生态与身体模拟。Godot 会创建洞穴并停在首次下令前，当前窗口仍为空白，交互画面安排在 M1.4。
 
 ## 本机运行
+
+双击桌面「Neo」或在项目根目录运行 `./tools/Play.ps1`。每次打开都重新构建本地游戏源码、导入 Godot 资源，失败时停止并提示。窗口标题显示 Git 短提交号，src 有未提交改动时附加 `+local`。启动器不拉取远端、不切换分支。日志在 `.local/launch.log`、`.local/import.log`、`.local/Neo.log`，看到 `Cave ready` 表示房间已初始化。
 
 在根目录新开 PowerShell，执行以下命令。首行仅影响当前会话，完成后关闭该终端即可。首次还原需访问 NuGet。
 

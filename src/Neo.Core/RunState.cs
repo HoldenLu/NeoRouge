@@ -1,6 +1,6 @@
 namespace Neo.Core;
 
-internal sealed class RunState
+internal sealed partial class RunState
 {
     private const int MaxPoints = 3;
     private const int StandardDuration = 10;
@@ -20,18 +20,25 @@ internal sealed class RunState
     public Deck Deck { get; }
 
     public RunState(HeatSimulation heat, Deck deck, IEnumerable<ScheduledEffect> scheduled,
-        int hitPoints, string heartId)
+        int hitPoints, string heartId, RoomDefinition? room, int maxHitPoints)
     {
         this.heat = heat;
         this.heartId = heartId;
         Deck = deck;
         HitPoints = hitPoints;
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxHitPoints, hitPoints);
+        this.maxHitPoints = maxHitPoints;
         foreach (var item in scheduled)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(item.Tick);
             if (item.Effect is WorldEffect.DamagePlayer damage)
                 ArgumentOutOfRangeException.ThrowIfNegativeOrZero(damage.Amount);
             timeline.Enqueue(item, (item.Tick, nextOrder++));
+        }
+        if (room != null)
+        {
+            map = new RoomMap(room, heat);
+            InitializeRoom();
         }
     }
 
@@ -45,6 +52,14 @@ internal sealed class RunState
         heartId = original.heartId;
         heat = original.heat.Copy();
         Deck = new Deck(original.Deck);
+        map = original.map;
+        maxHitPoints = original.maxHitPoints;
+        Position = original.Position;
+        lastBank = original.lastBank;
+        organ = original.organ;
+        predator = original.predator;
+        soldier = original.soldier;
+        RoomComplete = original.RoomComplete;
 
         // 预览只结算已公开的意图，隐藏行动的间接结果也不能暴露。
         hidden = false;
@@ -61,7 +76,7 @@ internal sealed class RunState
         Deck.Hand.ToArray(), Deck.DrawCount, Deck.DiscardCount, pending, timeline.UnorderedItems
             .Where(entry => entry.Element.IsPublic)
             .OrderBy(entry => entry.Priority)
-            .Select(entry => entry.Element).ToArray());
+            .Select(entry => entry.Element).ToArray(), RoomView());
 
     public StopReason Resolve(PlayerAction step, List<RunEvent> events, out HeatFailure failure, out bool finished)
     {
@@ -74,6 +89,8 @@ internal sealed class RunState
             return recovery;
         }
 
+        if (!CanPerform(step))
+            return StopReason.InvalidTarget;
         HeatTransfer? transfer = null;
         if (step is PlayerAction.Transfer action)
         {
@@ -86,13 +103,21 @@ internal sealed class RunState
             else if (action.FromId != heartId && action.ToId != heartId)
                 return StopReason.InvalidTarget;
 
-            transfer = new HeatTransfer(Player, action.FromId, action.ToId, HeatTransfer.StandardAmount);
+            int amount = organ is { Implanted: true } && action.ToId == heartId ? 1 : HeatTransfer.StandardAmount;
+            transfer = new HeatTransfer(Player, action.FromId, action.ToId, amount);
             failure = heat.Validate(transfer);
             if (failure != HeatFailure.None)
                 return StopReason.InvalidTarget;
         }
 
-        var target = transfer?.ToId ?? Player;
+        string target = step switch
+        {
+            PlayerAction.Move move => move.Destination,
+            PlayerAction.Eat eat => eat.TargetId,
+            PlayerAction.Harvest harvest => harvest.TargetId,
+            PlayerAction.Detach detach => detach.ControllerId,
+            _ => transfer?.ToId ?? Player
+        };
         events.Add(new(Tick, EventKind.Started, Player, target, ActionPoints, ActionPoints - 1, pending?.InstanceId));
         ActionPoints--;
         if (pending is not null)
@@ -105,9 +130,14 @@ internal sealed class RunState
         if (HitPoints == 0)
             return StopReason.PlayerDied;
 
-        if (transfer is not null)
+        bool interrupted = !CanPerform(step);
+        if (!interrupted && transfer is not null)
+        {
             failure = ResolveHeat(transfer, events);
-        bool interrupted = failure != HeatFailure.None;
+            interrupted = failure != HeatFailure.None;
+        }
+        else if (!interrupted)
+            ApplyRoomAction(step, events);
         if (pending is not null)
         {
             if (interrupted)
@@ -127,6 +157,12 @@ internal sealed class RunState
         pending = null;
         // 恢复期间可能死亡，不能用最终停队原因反推之前的动作是否完成。
         finished = !interrupted;
+        if (RoomComplete)
+            return StopReason.RoomCompleted;
+        // 推进期间新排入的同刻行动，其序号晚于玩家，须在下一次下令前结清。
+        Drain((Tick, long.MaxValue), events);
+        if (HitPoints == 0)
+            return StopReason.PlayerDied;
         var stop = ActionPoints == 0 ? Recover(events) : StopReason.Completed;
         if (HitPoints == 0)
             return StopReason.PlayerDied;
@@ -150,6 +186,9 @@ internal sealed class RunState
         Deck.DrawHand();
         if (Deck.Hand.Count > 0)
             events.Add(new(Tick, EventKind.Drew, Player, Player, 0, Deck.Hand.Count));
+        Drain((Tick, long.MaxValue), events);
+        if (HitPoints == 0)
+            return StopReason.PlayerDied;
         return newThreat ? StopReason.NewThreat : StopReason.TurnEnded;
     }
 
@@ -157,6 +196,13 @@ internal sealed class RunState
     {
         // 玩家一次只提交一步。用该步的完成键作边界，同刻先入队者先完成。
         var deadline = (Tick: checked(Tick + duration), Order: nextOrder++);
+        Drain(deadline, events);
+        if (HitPoints > 0)
+            Tick = deadline.Tick;
+    }
+
+    private void Drain((long Tick, long Order) deadline, List<RunEvent> events)
+    {
         while (timeline.TryPeek(out var item, out var key) && key.CompareTo(deadline) < 0)
         {
             timeline.Dequeue();
@@ -164,15 +210,17 @@ internal sealed class RunState
             switch (item.Effect)
             {
                 case WorldEffect.DamagePlayer damage:
-                    int before = HitPoints;
-                    HitPoints = Math.Max(0, before - damage.Amount);
-                    events.Add(new(Tick, EventKind.Damage, damage.SourceId, Player, before, HitPoints));
-                    if (HitPoints == 0)
-                        return;
+                    Damage(damage.SourceId, damage.Amount, damage.IsHeat, events);
                     break;
                 case WorldEffect.RemoveTarget remove:
-                    if (heat.Remove(remove.TargetId))
+                    if (heat.Find(remove.TargetId) is { } removed && heat.Remove(remove.TargetId))
+                    {
                         events.Add(new(Tick, EventKind.TargetRemoved, remove.SourceId, remove.TargetId, 1, 0));
+                        if (map?.Crossing(removed.PositionId)?.WaterId == remove.TargetId)
+                            Evacuate(removed.PositionId, events);
+                        if (soldier is { Released: false } && soldier.ControllerId == remove.TargetId)
+                            ReleaseSoldier(events);
+                    }
                     break;
                 case WorldEffect.Transfer transfer:
                     ResolveHeat(transfer.Command, events);
@@ -181,15 +229,21 @@ internal sealed class RunState
                     newThreat = true;
                     events.Add(new(Tick, EventKind.Threat, threat.SourceId, Player, 0, 1));
                     break;
+                default:
+                    ResolveRoomEffect(item.Effect, events);
+                    break;
             }
+            if (HitPoints == 0)
+                return;
         }
-        Tick = deadline.Tick;
     }
 
     private HeatFailure ResolveHeat(HeatTransfer command, List<RunEvent> events)
     {
         var result = heat.Execute(command, Tick);
         events.Add(new(Tick, EventKind.HeatResolved, command.ActorId, command.ToId, 0, result.Transferred, Heat: result));
+        foreach (var change in result.Changes)
+            OnHeatChanged(change, events);
         return result.Failure;
     }
 }

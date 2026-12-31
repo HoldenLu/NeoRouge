@@ -28,6 +28,10 @@ public sealed class HeatSimulation
 
     internal ThermalEntity[] Snapshot() => entities.Values.OrderBy(e => e.InstanceId, StringComparer.Ordinal).ToArray();
     internal bool Remove(string id) => entities.Remove(id);
+    internal ThermalEntity? Find(string id) => string.IsNullOrWhiteSpace(id) ? null : entities.GetValueOrDefault(id);
+    internal void Move(string id, string position) => entities[id] = Get(id) with { PositionId = position };
+    internal void ExtractOrgan(string id) =>
+        entities[id] = Get(id) with { Tags = Get(id).Tags & ~ThermalTags.HeatSensitiveOrgan };
 
     internal HeatSimulation Copy()
     {
@@ -45,15 +49,17 @@ public sealed class HeatSimulation
             return HeatFailure.NegativeAmount;
         if (command.Amount == 0)
             return HeatFailure.ZeroAmount;
-        if (command.FromId == command.ToId)
+        if (command.Flow == HeatFlow.Transfer && command.FromId == command.ToId)
             return HeatFailure.SameEntity;
-        if (string.IsNullOrWhiteSpace(command.FromId) || !entities.TryGetValue(command.FromId, out var source))
+        var source = command.Flow == HeatFlow.Generation ? null : Find(command.FromId);
+        var target = command.Flow == HeatFlow.Cooling ? null : Find(command.ToId);
+        if (source == null && command.Flow != HeatFlow.Generation)
             return HeatFailure.UnknownSource;
-        if (string.IsNullOrWhiteSpace(command.ToId) || !entities.TryGetValue(command.ToId, out var target))
+        if (target == null && command.Flow != HeatFlow.Cooling)
             return HeatFailure.UnknownTarget;
-        if (source.Heat == 0)
+        if (source?.Heat == 0)
             return HeatFailure.EmptySource;
-        if (target.Heat == target.Capacity)
+        if (target != null && target.Heat == target.Capacity)
             return HeatFailure.FullTarget;
         return HeatFailure.None;
     }
@@ -99,26 +105,37 @@ public sealed class HeatSimulation
 
     private int Apply(HeatTransfer command, long tick, int? trigger, List<HeatChange> changes)
     {
-        var source = entities[command.FromId];
-        var target = entities[command.ToId];
-        int amount = Math.Min(command.Amount, Math.Min(source.Heat, target.Capacity - target.Heat));
-        var from = ApplyHeat(source, source.Heat - amount);
-        var to = ApplyHeat(target, target.Heat + amount);
+        // 外部产热、散热只有一端属于房间，仍走相同的阈值与连锁处理。
+        var source = command.Flow == HeatFlow.Generation ? null : entities[command.FromId];
+        var target = command.Flow == HeatFlow.Cooling ? null : entities[command.ToId];
+        int amount = Math.Min(command.Amount, source?.Heat ?? int.MaxValue);
+        if (target != null)
+            amount = Math.Min(amount, target.Capacity - target.Heat);
+        var from = source == null ? null : ApplyHeat(source, source.Heat - amount);
+        var to = target == null ? null : ApplyHeat(target, target.Heat + amount);
         void Record(string id, HeatRule rule, int oldValue, int newValue, string reason) =>
-            changes.Add(new(tick, source.InstanceId, id, rule, oldValue, newValue, reason)
+            changes.Add(new(tick, command.FromId, id, rule, oldValue, newValue, reason)
             {
                 ActorId = command.ActorId,
                 TriggerIndex = trigger
             });
 
-        Record(source.InstanceId, HeatRule.Withdraw, source.Heat, from.Heat, "热量转出");
-        Record(target.InstanceId, HeatRule.Deposit, target.Heat, to.Heat, "热量转入");
+        if (source != null)
+            Record(source.InstanceId, HeatRule.Withdraw, source.Heat, from!.Heat, target == null ? "散热至环境" : "热量转出");
+        if (target != null)
+            Record(target.InstanceId, HeatRule.Deposit, target.Heat, to!.Heat, source == null ? "外部产热" : "热量转入");
 
         // 固定先记两端收支，再依次记录来源与接收方的反应。全部算完后才写回。
-        RecordReactions(source, from);
-        RecordReactions(target, to);
-        entities[from.InstanceId] = from;
-        entities[to.InstanceId] = to;
+        if (from != null)
+        {
+            RecordReactions(source!, from);
+            entities[from.InstanceId] = from;
+        }
+        if (to != null)
+        {
+            RecordReactions(target!, to);
+            entities[to.InstanceId] = to;
+        }
         return amount;
 
         void RecordReactions(ThermalEntity before, ThermalEntity after)

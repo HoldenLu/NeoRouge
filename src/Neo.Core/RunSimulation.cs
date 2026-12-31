@@ -7,13 +7,14 @@ public sealed class RunSimulation
 
     public RunSimulation(IEnumerable<ThermalEntity> entities, uint seed,
         IEnumerable<ActionCard>? deck = null, IEnumerable<ScheduledEffect>? timeline = null,
-        IEnumerable<HeatReaction>? reactions = null, int hitPoints = 10, string heartId = "heart")
+        IEnumerable<HeatReaction>? reactions = null, int hitPoints = 10, string heartId = "heart",
+        RoomDefinition? room = null, int? maxHitPoints = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(hitPoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(heartId);
         this.seed = seed;
         state = new RunState(new HeatSimulation(entities, reactions), new Deck(deck ?? [], seed),
-            timeline ?? [], hitPoints, heartId);
+            timeline ?? [], hitPoints, heartId, room, maxHitPoints ?? Math.Max(hitPoints, 10));
     }
 
     public RunSnapshot Snapshot() => state.Snapshot();
@@ -32,6 +33,8 @@ public sealed class RunSimulation
             return Result(StopReason.InvalidPlan);
         if (current.HitPoints == 0)
             return Result(StopReason.PlayerDied);
+        if (current.RoomComplete)
+            return Result(StopReason.RoomCompleted);
 
         foreach (var step in plan)
         {
@@ -72,6 +75,6 @@ public sealed class RunSimulation
         return Result(StopReason.Completed);
 
         PlanResult Result(StopReason stop) => new(stop, completed, current.Tick, current.ActionPoints,
-            current.HitPoints, current.Deck.Hand.Count, events.AsReadOnly(), failure, uncertain);
+            current.HitPoints, current.Deck.Hand.Count, events.AsReadOnly(), failure, uncertain, current.RoomView());
     }
 }
