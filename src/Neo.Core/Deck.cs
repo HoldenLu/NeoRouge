@@ -7,7 +7,7 @@ internal sealed class Deck
     private readonly List<ActionCard> hand;
     private uint randomState;
 
-    public Deck(IEnumerable<ActionCard> cards, uint seed)
+    public Deck(IEnumerable<ActionCard> cards, uint seed, bool shuffle = false)
     {
         randomState = seed;
         draw = cards.ToList();
@@ -17,12 +17,14 @@ internal sealed class Deck
         foreach (var card in draw)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(card.InstanceId);
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(card.DurationTicks);
+            ArgumentOutOfRangeException.ThrowIfLessThan(card.DurationTicks, card.Skill == null ? 1 : 0);
+            ArgumentOutOfRangeException.ThrowIfNegative(card.EnergyCost);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(card.Range);
             if (!ids.Add(card.InstanceId))
                 throw new ArgumentException("牌实例 ID 重复", nameof(cards));
         }
-        DrawHand();
+        if (shuffle) Shuffle();
+        DrawHand(shuffle ? Trial.Draw : 5);
     }
 
     public Deck(Deck original)
@@ -42,15 +44,15 @@ internal sealed class Deck
     public void Return(ActionCard card) => hand.Add(card);
     public void Discard(ActionCard card) => discard.Add(card);
 
-    public void DiscardHand()
+    public void DiscardHand(bool retain = false)
     {
-        discard.AddRange(hand);
-        hand.Clear();
+        discard.AddRange(hand.Where(c => !retain || c.Skill?.Retain != true));
+        hand.RemoveAll(c => !retain || c.Skill?.Retain != true);
     }
 
-    public void DrawHand()
+    public void DrawHand(int count = 5)
     {
-        while (hand.Count < 5)
+        while (hand.Count < Math.Min(count, 10))
         {
             if (draw.Count == 0)
             {

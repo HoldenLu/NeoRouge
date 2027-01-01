@@ -17,7 +17,7 @@ internal sealed partial class RunState
     public long Tick { get; private set; }
     public int ActionPoints { get; private set; } = MaxPoints;
     public int HitPoints { get; private set; }
-    public Deck Deck { get; }
+    public Deck Deck { get; private set; }
 
     public RunState(HeatSimulation heat, Deck deck, IEnumerable<ScheduledEffect> scheduled,
         int hitPoints, string heartId, RoomDefinition? room, int maxHitPoints)
@@ -44,6 +44,7 @@ internal sealed partial class RunState
 
     public RunState(RunState original, bool preview, out bool hidden)
     {
+        battle = original.battle?.Copy();
         Tick = original.Tick;
         ActionPoints = original.ActionPoints;
         HitPoints = original.HitPoints;
@@ -78,12 +79,16 @@ internal sealed partial class RunState
         Deck.Hand.ToArray(), Deck.DrawCount, Deck.DiscardCount, pending, timeline.UnorderedItems
             .Where(entry => entry.Element.IsPublic)
             .OrderBy(entry => entry.Priority)
-            .Select(entry => entry.Element).ToArray(), RoomView());
+            .Select(entry => entry.Element).ToArray(), RoomView(), Battle);
 
     public StopReason Resolve(PlayerAction step, List<RunEvent> events, out HeatFailure failure, out bool finished)
     {
         failure = HeatFailure.None;
         finished = false;
+        if (battle != null)
+            return ResolveBattle(step, events, out finished);
+        if (step is PlayerAction.Play)
+            return StopReason.InvalidTarget;
         if (step is PlayerAction.EndTurn)
         {
             var recovery = Recover(events);
@@ -222,6 +227,9 @@ internal sealed partial class RunState
             Tick = key.Tick;
             switch (item.Effect)
             {
+                case WorldEffect.EnemyTurn enemy:
+                    EnemyAct(enemy.Id, events);
+                    break;
                 case WorldEffect.DamagePlayer damage:
                     Damage(damage.SourceId, damage.Amount, damage.IsHeat, events);
                     break;

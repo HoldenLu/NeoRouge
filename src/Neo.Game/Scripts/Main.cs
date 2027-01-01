@@ -7,7 +7,7 @@ using static Neo.Core.PlayerAction;
 
 namespace Neo.Game;
 
-public partial class Main : Node2D
+public partial class Main : PixelCanvas
 {
     private const uint Seed = 42;
     private RunSimulation game = Cave.Create(Seed);
@@ -100,6 +100,7 @@ public partial class Main : Node2D
             switch (key.Keycode)
             {
                 case Key.Escape: Cancel(); break;
+                case Key.F3: GetTree().ChangeSceneToFile("res://Scenes/TrialGame.tscn"); break;
                 case Key.F1: Activate("help"); break;
                 case Key.R: Activate("restart"); break;
                 case Key.Space or Key.Enter: Activate(modal == "finish" ? "reset" : "execute"); break;

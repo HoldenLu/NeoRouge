@@ -27,6 +27,7 @@ public sealed class HeatSimulation
     public ThermalEntity Get(string instanceId) => entities[instanceId];
 
     internal ThermalEntity[] Snapshot() => entities.Values.OrderBy(e => e.InstanceId, StringComparer.Ordinal).ToArray();
+    internal void Add(ThermalEntity entity) => entities.Add(entity.InstanceId, ApplyHeat(entity, entity.Heat));
     internal bool Remove(string id) => entities.Remove(id);
     internal ThermalEntity? Find(string id) => string.IsNullOrWhiteSpace(id) ? null : entities.GetValueOrDefault(id);
     internal void Move(string id, string position) => entities[id] = Get(id) with { PositionId = position };

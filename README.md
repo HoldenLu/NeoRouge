@@ -1,20 +1,18 @@
 # Neo · 源生者（NeoRouge）
 
-This is a building-up game.
-
-Windows 像素风卡牌冒险攀登 Roguelite。主角从地心出发，用热量、身体重构与生态交互寻找保护地球的方法。M1.4 已可试玩单房洞穴灰盒。
+Windows 像素风回合制卡牌 Roguelite。M1.5B 默认进入第一人称三圣器试炼。选择圣器后连续打四场，生命跨场保留。前三场可三选一或跳过。退出不保存。
 
 ## 试玩
 
-双击桌面「Neo」。先点绕路、出口、离开，按空格执行，即可走完最短路线。按 F1 查看帮助。建议使用 1280×720 或更大窗口。
+双击桌面「Neo」。点牌再点敌人，或直接拖牌。防御和装填点一下即用，右键取消。战斗没有玩家速度条，思考不走时。悬停预览默认选择第一个存活目标，指向其他敌人可改目标。
 
-- 点实体查看状态，点地点排入移动。常驻操作在地图下方。右侧显示行动预览，最多排三步，退格撤回，右键取消选择。
-- 热桥拖到钻机，再点控制器。急冷拖到水沟。诱饵拖到空石台。也可按 1–5 选牌后点目标。
-- 过门即完成本房。结算后可重开，尚不保存进度。
+- Q 切换连出，点队列项删除，退格撤回最后一张。空格执行已有队列，空队列时结束回合并推进 2 时间。滚轮查看长预测。
+- F1 查看战斗手册。默认种子 42，选择界面可更换。建议使用 1280×720 或更大窗口。
+- 选择界面 F3 进入旧洞穴，F2 查看旧构图，Esc 关闭构图，F3 返回圣器选择。
 
 ## 本机运行
 
-双击桌面「Neo」或在项目根目录运行 `./tools/Play.ps1`。每次打开都重新构建本地游戏源码、导入 Godot 资源，失败时停止并提示。窗口标题显示 Git 短提交号，src 有未提交改动时附加 `+local`。启动器不拉取远端、不切换分支。日志在 `.local/launch.log`、`.local/import.log`、`.local/Neo.log`，看到 `Cave ready` 表示房间已初始化。
+双击桌面「Neo」或在项目根目录运行 `./tools/Play.ps1`。每次打开都重新构建本地游戏源码、导入 Godot 资源，失败时停止并提示。窗口标题显示 Git 短提交号，src 有未提交改动时附加 `+local`。启动器不拉取远端、不切换分支。日志在 `.local/launch.log`、`.local/import.log`、`.local/Neo.log`，看到 `Trial ready` 表示试炼入口已初始化。
 
 在根目录新开 PowerShell，执行以下命令。首行仅影响当前会话，完成后关闭该终端即可。首次还原需访问 NuGet。
 
@@ -27,9 +25,9 @@ dotnet build Neo.sln
 & $godot --path src/Neo.Game
 ```
 
-调试构建可运行 `& $godot --path src/Neo.Game --resolution 1280x720 -- --check-cave`。窗口自动回放操作，成功时输出 `CAVE_CHECK_PASS`，截图保存在 `.local/cave-check/`。
+三圣器窗口回放使用 `& $godot --path src/Neo.Game --resolution 1280x720 -- --check-trial`，核对 `TRIAL_CHECK_PASS` 和 `.local/trial-check/`。旧洞穴调试构建可运行 `& $godot --path src/Neo.Game --resolution 1280x720 -- --check-cave`。窗口自动回放操作，成功时输出 `CAVE_CHECK_PASS`，截图保存在 `.local/cave-check/`。
 
-看到 `Neo.Game ready | Neo.Core` 表示 C# 主场景已加载核心。打开编辑器用 `& $godot --editor --path src/Neo.Game`。单独测试只需 SDK。像素视口与窗口覆盖尺寸在 [project.godot](src/Neo.Game/project.godot) 的 display 节调整，暂用 640×360，窗口 1280×720，最近邻、等比整数缩放，余量留边。
+看到 `Trial ready` 表示 C# 主场景已加载核心。打开编辑器用 `& $godot --editor --path src/Neo.Game`。单独测试只需 SDK。像素视口与窗口覆盖尺寸在 [project.godot](src/Neo.Game/project.godot) 的 display 节调整，暂用 640×360，窗口 1280×720，最近邻、等比整数缩放，余量留边。
 
 ## 在新机器恢复环境
 
@@ -42,4 +40,4 @@ dotnet build Neo.sln
 
 [协作规范](AGENTS.md) · [设计](docs/GAME_DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [路线](docs/ROADMAP.md) · [进度](docs/PROGRESS.md) · [决策](docs/DECISIONS.md)
 
-桌面版按 F2 打开[第一人称构图样机](docs/FIRST_PERSON.md)，悬停看开局示例，按住 Alt 显示热区，Esc 返回原局。
+旧洞穴按 F2 打开[第一人称构图样机](docs/FIRST_PERSON.md)，悬停看开局示例，按住 Alt 显示热区，Esc 返回原局。

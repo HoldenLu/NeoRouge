@@ -1,6 +1,6 @@
 namespace Neo.Core;
 
-public sealed class RunSimulation
+public sealed partial class RunSimulation
 {
     private readonly uint seed;
     private RunState state;
@@ -29,7 +29,7 @@ public sealed class RunSimulation
         int completed = 0;
         bool uncertain = false;
         HeatFailure failure = HeatFailure.None;
-        if (plan.Length is < 1 or > 3 || plan.Any(step => step is null))
+        if (plan.Length < 1 || plan.Length > (current.Battle == null ? 3 : 10) || plan.Any(step => step is null))
             return Result(StopReason.InvalidPlan);
         if (current.HitPoints == 0)
             return Result(StopReason.PlayerDied);
@@ -76,6 +76,6 @@ public sealed class RunSimulation
 
         PlanResult Result(StopReason stop) => new(stop, completed, current.Tick, current.ActionPoints,
             current.HitPoints, current.Deck.Hand.Count, events.AsReadOnly(), failure, uncertain, current.RoomView(),
-            current.VisibleEntities());
+            current.VisibleEntities(), current.Battle);
     }
 }
